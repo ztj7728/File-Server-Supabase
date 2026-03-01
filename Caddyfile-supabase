@@ -5,14 +5,10 @@ yourfileserverdomain.com {                                   # Your file server 
     handle /storage/v1/* {
         @no_cookie not header Cookie *dl_auth=yourKey*       # Replace yourKey with a random string for security; generate one with openssl rand -hex 16
         respond @no_cookie 403
-        reverse_proxy yoursupabasedomain.com:8000 {          # Your Supabase server domain
-            transport http {                                 # Remove this line if your Supabase server uses HTTP
-				tls                                          # Remove this line if your Supabase server uses HTTP
-				tls_insecure_skip_verify                     # Remove this line if your Supabase server uses HTTP
-			}                                                # Remove this line if your Supabase server uses HTTP
+        reverse_proxy http://yoursupabasedomain.com:8000 {          # Your SUPABASE_URL with http or https
             header_up apikey       xxxx                      # Your Supabase anon key
             header_up Authorization "Bearer xxxx"            # Your Supabase anon key
-            header_up Host         yoursupabasedomain.com:8000          # Your Supabase server domain
+            header_up Host         yoursupabasedomain.com:8000          # Your Supabase server domain without http or https
         }
     }
 

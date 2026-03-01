@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Supabase Storage Manager</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace; font-size: 13px; background: #0a0c10; color: #e2e8f0; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #1e2028; border-radius: 3px; }
+  input:focus { border-color: #3ecf8e !important; outline: none; }
+  button { cursor: pointer; font-family: inherit; }
+  button:hover { opacity: 0.85; }
+  tr:hover { background: #111318 !important; }
+
+  /* Login */
+  .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+  .login-card { width: 400px; padding: 48px 40px; background: #111318; border: 1px solid #1e2028; border-radius: 16px; }
+  .login-icon { font-size: 36px; color: #3ecf8e; margin-bottom: 12px; }
+  .login-title { font-size: 22px; font-weight: 600; letter-spacing: -0.5px; color: #e2e8f0; }
+  .login-sub { margin: 6px 0 28px; font-size: 13px; color: #64748b; }
+  .field-group { margin-bottom: 16px; }
+  .label { display: block; font-size: 11px; font-weight: 500; color: #94a3b8; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .input { width: 100%; padding: 10px 14px; background: #0a0c10; border: 1px solid #1e2028; border-radius: 8px; color: #e2e8f0; font-size: 14px; font-family: inherit; transition: border 0.2s; }
+
+  /* Layout */
+  .app { display: flex; height: 100vh; }
+  .sidebar { width: 240px; background: #111318; border-right: 1px solid #1e2028; display: flex; flex-direction: column; flex-shrink: 0; }
+  .sidebar-header { padding: 20px 20px 16px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #1e2028; }
+  .sidebar-icon { font-size: 20px; color: #3ecf8e; }
+  .sidebar-title { font-size: 15px; font-weight: 600; letter-spacing: -0.3px; }
+  .bucket-list { flex: 1; padding: 8px 0; overflow-y: auto; }
+  .bucket-item { display: flex; align-items: center; gap: 10px; padding: 10px 20px; cursor: pointer; transition: background 0.15s; border-left: 3px solid transparent; }
+  .bucket-item:hover { background: #161820; }
+  .bucket-item.active { background: #1e2028; border-left-color: #3ecf8e; }
+  .sidebar-footer { padding: 12px 16px; border-top: 1px solid #1e2028; }
+
+  /* Main */
+  .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; border-bottom: 1px solid #1e2028; gap: 16px; }
+  .breadcrumbs { display: flex; align-items: center; flex-wrap: wrap; }
+  .crumb { cursor: pointer; color: #94a3b8; font-weight: 500; transition: color 0.15s; }
+  .crumb:hover { color: #e2e8f0; }
+  .crumb-sep { margin: 0 6px; color: #334155; }
+  .toolbar-actions { display: flex; gap: 8px; flex-shrink: 0; }
+
+  /* Buttons */
+  .btn-primary { padding: 8px 18px; background: #3ecf8e; color: #0a0c10; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; }
+  .btn-secondary { padding: 8px 16px; background: transparent; color: #94a3b8; border: 1px solid #1e2028; border-radius: 8px; font-size: 13px; }
+  .btn-ghost { padding: 8px 12px; background: transparent; color: #64748b; border: none; font-size: 12px; width: 100%; text-align: left; }
+  .btn-icon { background: none; border: none; color: #94a3b8; font-size: 16px; padding: 4px 8px; border-radius: 4px; transition: background 0.15s; }
+  .btn-icon:hover { background: #1e2028; }
+  .btn-icon.danger { color: #ef4444; }
+
+  /* Upload bar */
+  .upload-bar { display: flex; align-items: center; gap: 10px; padding: 10px 24px; background: #111318; border-bottom: 1px solid #1e2028; color: #3ecf8e; font-size: 12px; }
+  .upload-spinner { width: 14px; height: 14px; border: 2px solid #1e2028; border-top-color: #3ecf8e; border-radius: 50%; animation: spin 0.8s linear infinite; }
+
+  /* File area */
+  .file-area { flex: 1; overflow: auto; position: relative; }
+  .file-area.drag-over { outline: 2px dashed #3ecf8e; outline-offset: -4px; }
+  .drag-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(62,207,142,0.06); color: #3ecf8e; font-size: 18px; font-weight: 600; pointer-events: none; }
+
+  /* Table */
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; padding: 10px 24px; color: #475569; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #1e2028; position: sticky; top: 0; background: #0a0c10; }
+  td { padding: 10px 24px; white-space: nowrap; }
+  tr { border-bottom: 1px solid #0f1117; transition: background 0.1s; }
+  .file-icon { margin-right: 10px; font-size: 14px; }
+  .folder-name { color: #e2e8f0; font-weight: 500; cursor: pointer; }
+  .folder-name:hover { color: #3ecf8e; }
+  .file-name { color: #cbd5e1; }
+  .meta { color: #94a3b8; }
+  .actions { display: flex; gap: 4px; }
+
+  /* Empty */
+  .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; min-height: 300px; }
+  .empty-icon { font-size: 48px; margin-bottom: 12px; opacity: 0.4; }
+  .empty-text { color: #475569; font-size: 14px; }
+
+  /* Misc */
+  .error-box { margin: 12px 24px; padding: 10px 16px; background: #1c1012; border: 1px solid #7f1d1d; border-radius: 8px; color: #fca5a5; font-size: 12px; }
+  .toast { position: fixed; top: 20px; right: 20px; padding: 10px 20px; border-radius: 8px; color: #fff; font-size: 13px; font-weight: 500; z-index: 9999; animation: fadeIn 0.2s ease; }
+  .toast.success { background: #16a34a; }
+  .toast.error { background: #dc2626; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<!-- Toast -->
+<div id="toast" class="toast hidden"></div>
+
+<!-- Login Screen -->
+<div id="loginScreen" class="login-wrap">
+  <div class="login-card">
+    <div class="login-icon">⬡</div>
+    <h1 class="login-title">Supabase Storage</h1>
+    <p class="login-sub">本地存储管理工具</p>
+    <div class="field-group">
+      <label class="label">Supabase URL</label>
+      <input class="input" id="inputUrl" placeholder="https://supabase.a.com">
+    </div>
+    <div class="field-group">
+      <label class="label">Service Role Key</label>
+      <input class="input" id="inputKey" type="password" placeholder="eyJhbGciOi...">
+    </div>
+    <div id="loginError" class="error-box hidden"></div>
+    <button class="btn-primary" style="width:100%;margin-top:8px;padding:12px" id="btnConnect">连接</button>
+  </div>
+</div>
+
+<!-- Main App -->
+<div id="appScreen" class="app hidden">
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="sidebar-header">
+      <span class="sidebar-icon">⬡</span>
+      <span class="sidebar-title">Storage</span>
+    </div>
+    <div class="bucket-list" id="bucketList"></div>
+    <div class="sidebar-footer">
+      <button class="btn-ghost" id="btnDisconnect">断开连接</button>
+    </div>
+  </div>
+
+  <!-- Main -->
+  <div class="main">
+    <!-- Toolbar -->
+    <div class="toolbar" id="toolbar" style="display:none">
+      <div class="breadcrumbs" id="breadcrumbs"></div>
+      <div class="toolbar-actions">
+        <button class="btn-secondary" id="btnRefresh">↻ 刷新</button>
+        <button class="btn-primary" id="btnUpload">＋ 上传</button>
+        <input type="file" multiple id="fileInput" style="display:none">
+      </div>
+    </div>
+
+    <!-- Upload progress -->
+    <div class="upload-bar hidden" id="uploadBar">
+      <div class="upload-spinner"></div>
+      <span id="uploadProgress"></span>
+    </div>
+
+    <!-- File area -->
+    <div class="file-area" id="fileArea">
+      <div class="empty-state" id="welcomeState">
+        <div class="empty-icon">📂</div>
+        <p class="empty-text">选择左侧的 Bucket 开始浏览</p>
+      </div>
+      <div class="empty-state hidden" id="emptyState">
+        <div class="empty-icon">📁</div>
+        <p class="empty-text">空目录 — 拖拽文件到此处上传</p>
+      </div>
+      <div class="empty-state hidden" id="loadingState">
+        <p class="empty-text">加载中...</p>
+      </div>
+      <table class="hidden" id="fileTable">
+        <thead>
+          <tr>
+            <th>名称</th>
+            <th style="width:100px">大小</th>
+            <th style="width:120px">修改时间</th>
+            <th style="width:120px">操作</th>
+          </tr>
+        </thead>
+        <tbody id="fileBody"></tbody>
+      </table>
+    </div>
+    <div id="mainError" class="error-box hidden"></div>
+  </div>
+</div>
+
+<!-- Drag overlay (injected dynamically) -->
+
+<script>
+(() => {
+  // ── State ──
+  let config = { url: '', key: '' };
+  let currentBucket = null;
+  let currentPath = '';
+  let buckets = [];
+
+  // ── DOM refs ──
+  const $ = id => document.getElementById(id);
+  const loginScreen = $('loginScreen');
+  const appScreen = $('appScreen');
+  const inputUrl = $('inputUrl');
+  const inputKey = $('inputKey');
+  const loginError = $('loginError');
+  const bucketListEl = $('bucketList');
+  const toolbar = $('toolbar');
+  const breadcrumbsEl = $('breadcrumbs');
+  const fileArea = $('fileArea');
+  const fileTable = $('fileTable');
+  const fileBody = $('fileBody');
+  const welcomeState = $('welcomeState');
+  const emptyState = $('emptyState');
+  const loadingState = $('loadingState');
+  const uploadBar = $('uploadBar');
+  const uploadProgress = $('uploadProgress');
+  const mainError = $('mainError');
+  const fileInput = $('fileInput');
+  const toastEl = $('toast');
+
+  function loadScript(src) {
+    return new Promise(resolve => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.async = false;
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.head.appendChild(script);
+    });
+  }
+
+  function pickValue(obj, keys) {
+    if (!obj || typeof obj !== 'object') return '';
+    for (const key of keys) {
+      const val = obj[key];
+      if (typeof val === 'string' && val.trim()) return val.trim();
+    }
+    return '';
+  }
+
+  function applyRuntimeConfig() {
+    const configSources = [
+      window.__UPLOAD_ENV__,
+      window.__UPLOAD_CONFIG__,
+      window.__ENV__,
+      window.__CONFIG__,
+    ];
+
+    let resolvedUrl = '';
+    let resolvedKey = '';
+
+    for (const source of configSources) {
+      resolvedUrl = resolvedUrl || pickValue(source, ['supabaseUrl', 'url', 'SUPABASE_URL']);
+      resolvedKey = resolvedKey || pickValue(source, [
+        'serviceRoleKey',
+        'service_key',
+        'key',
+        'SUPABASE_SERVICE_ROLE_KEY',
+        'SUPABASE_SERVICE_KEY'
+      ]);
+      if (resolvedUrl && resolvedKey) break;
+    }
+
+    if (!inputUrl.value.trim() && resolvedUrl) inputUrl.value = resolvedUrl;
+    if (!inputKey.value.trim() && resolvedKey) inputKey.value = resolvedKey;
+  }
+
+  async function initRuntimeConfig() {
+    await loadScript('./env.js');
+    applyRuntimeConfig();
+  }
+
+  // ── Helpers ──
+  const apiUrl = (path) => `${config.url.replace(/\/$/, '')}/storage/v1${path}`;
+  const headers = () => ({ apikey: config.key, Authorization: `Bearer ${config.key}` });
+
+  function showToast(msg, type = 'success') {
+    toastEl.textContent = msg;
+    toastEl.className = `toast ${type}`;
+    setTimeout(() => toastEl.className = 'toast hidden', 3000);
+  }
+
+  function formatSize(bytes) {
+    if (!bytes) return '—';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+  }
+
+  function formatDate(d) {
+    if (!d) return '—';
+    return new Date(d).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function isFolder(item) { return !item.id; }
+
+  function showEl(el) { el.classList.remove('hidden'); }
+  function hideEl(el) { el.classList.add('hidden'); }
+
+  // ── Connect ──
+  async function connect() {
+    config.url = inputUrl.value.trim();
+    config.key = inputKey.value.trim();
+    if (!config.url || !config.key) return;
+
+    hideEl(loginError);
+    $('btnConnect').textContent = '连接中...';
+    $('btnConnect').disabled = true;
+
+    try {
+      const res = await fetch(apiUrl('/bucket'), { headers: headers() });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      buckets = await res.json();
+      hideEl(loginScreen);
+      showEl(appScreen);
+      renderBuckets();
+    } catch (e) {
+      loginError.textContent = '连接失败: ' + e.message;
+      showEl(loginError);
+    }
+    $('btnConnect').textContent = '连接';
+    $('btnConnect').disabled = false;
+  }
+
+  function disconnect() {
+    hideEl(appScreen);
+    showEl(loginScreen);
+    currentBucket = null;
+    currentPath = '';
+    buckets = [];
+  }
+
+  // ── Buckets ──
+  function renderBuckets() {
+    bucketListEl.innerHTML = '';
+    buckets.forEach(b => {
+      const div = document.createElement('div');
+      div.className = 'bucket-item' + (currentBucket === b.name ? ' active' : '');
+      div.innerHTML = `<span style="font-size:14px">${b.public ? '🌐' : '🔒'}</span><span>${b.name}</span>`;
+      div.onclick = () => {
+        currentBucket = b.name;
+        currentPath = '';
+        renderBuckets();
+        listFiles();
+      };
+      bucketListEl.appendChild(div);
+    });
+  }
+
+  // ── List files ──
+  async function listFiles() {
+    if (!currentBucket) return;
+    showEl(toolbar);
+    hideEl(welcomeState);
+    hideEl(emptyState);
+    hideEl(fileTable);
+    hideEl(mainError);
+    showEl(loadingState);
+    renderBreadcrumbs();
+
+    try {
+      const prefix = currentPath ? currentPath + '/' : '';
+      const res = await fetch(apiUrl(`/object/list/${currentBucket}`), {
+        method: 'POST',
+        headers: { ...headers(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prefix, limit: 1000, offset: 0, sortBy: { column: 'name', order: 'asc' } })
+      });
+      if (!res.ok) throw new Error(`${res.status}`);
+      const data = await res.json();
+      const items = data.filter(i => i.name !== '.emptyFolderPlaceholder');
+
+      hideEl(loadingState);
+
+      if (items.length === 0) {
+        showEl(emptyState);
+      } else {
+        renderFiles(items);
+        showEl(fileTable);
+      }
+    } catch (e) {
+      hideEl(loadingState);
+      mainError.textContent = '获取文件列表失败: ' + e.message;
+      showEl(mainError);
+    }
+  }
+
+  // ── Render breadcrumbs ──
+  function renderBreadcrumbs() {
+    breadcrumbsEl.innerHTML = '';
+    const rootCrumb = document.createElement('span');
+    rootCrumb.className = 'crumb';
+    rootCrumb.textContent = currentBucket;
+    rootCrumb.onclick = () => { currentPath = ''; listFiles(); };
+    breadcrumbsEl.appendChild(rootCrumb);
+
+    if (currentPath) {
+      const parts = currentPath.split('/');
+      parts.forEach((seg, i) => {
+        const sep = document.createElement('span');
+        sep.className = 'crumb-sep';
+        sep.textContent = '/';
+        breadcrumbsEl.appendChild(sep);
+
+        const crumb = document.createElement('span');
+        crumb.className = 'crumb';
+        crumb.textContent = seg;
+        crumb.onclick = () => { currentPath = parts.slice(0, i + 1).join('/'); listFiles(); };
+        breadcrumbsEl.appendChild(crumb);
+      });
+    }
+  }
+
+  // ── Render file table ──
+  function renderFiles(items) {
+    fileBody.innerHTML = '';
+
+    // ".." row
+    if (currentPath) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td colspan="4" style="cursor:pointer"><span class="file-icon">📁</span><span style="color:#64748b">..</span></td>`;
+      tr.onclick = () => {
+        const parts = currentPath.split('/');
+        parts.pop();
+        currentPath = parts.join('/');
+        listFiles();
+      };
+      fileBody.appendChild(tr);
+    }
+
+    items.forEach(item => {
+      const tr = document.createElement('tr');
+      const folder = isFolder(item);
+      const size = folder ? '—' : formatSize(item.metadata?.size);
+      const date = formatDate(item.updated_at);
+
+      tr.innerHTML = `
+        <td>
+          <span class="file-icon">${folder ? '📁' : '📄'}</span>
+          <span class="${folder ? 'folder-name' : 'file-name'}">${item.name}</span>
+        </td>
+        <td class="meta">${size}</td>
+        <td class="meta">${date}</td>
+        <td class="actions"></td>
+      `;
+
+      if (folder) {
+        tr.querySelector('td').style.cursor = 'pointer';
+        tr.querySelector('td').onclick = () => {
+          currentPath = currentPath ? currentPath + '/' + item.name : item.name;
+          listFiles();
+        };
+      } else {
+        const actionsCell = tr.querySelector('.actions');
+
+        const dlBtn = document.createElement('button');
+        dlBtn.className = 'btn-icon';
+        dlBtn.title = '下载';
+        dlBtn.textContent = '↓';
+        dlBtn.onclick = (e) => { e.stopPropagation(); downloadFile(item.name); };
+        actionsCell.appendChild(dlBtn);
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'btn-icon danger';
+        delBtn.title = '删除';
+        delBtn.textContent = '✕';
+        delBtn.onclick = (e) => { e.stopPropagation(); deleteFile(item.name); };
+        actionsCell.appendChild(delBtn);
+      }
+
+      fileBody.appendChild(tr);
+    });
+  }
+
+  // ── Download ──
+  async function downloadFile(name) {
+    const filePath = currentPath ? `${currentPath}/${name}` : name;
+    try {
+      const res = await fetch(apiUrl(`/object/${currentBucket}/${filePath}`), { headers: headers() });
+      if (!res.ok) throw new Error(`${res.status}`);
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast(`已下载 ${name}`);
+    } catch (e) {
+      showToast('下载失败: ' + e.message, 'error');
+    }
+  }
+
+  // ── Delete ──
+  async function deleteFile(name) {
+    if (!confirm(`确定删除 "${name}"？`)) return;
+    const filePath = currentPath ? `${currentPath}/${name}` : name;
+    try {
+      const res = await fetch(apiUrl(`/object/${currentBucket}`), {
+        method: 'DELETE',
+        headers: { ...headers(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prefixes: [filePath] })
+      });
+      if (!res.ok) throw new Error(`${res.status}`);
+      showToast(`已删除 ${name}`);
+      listFiles();
+    } catch (e) {
+      showToast('删除失败: ' + e.message, 'error');
+    }
+  }
+
+  // ── Upload ──
+  async function uploadFiles(files) {
+    if (!files.length) return;
+    showEl(uploadBar);
+    let success = 0;
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      uploadProgress.textContent = `${i + 1}/${files.length}  ${file.name}`;
+      const filePath = currentPath ? `${currentPath}/${file.name}` : file.name;
+      try {
+        const res = await fetch(apiUrl(`/object/${currentBucket}/${filePath}`), {
+          method: 'POST',
+          headers: {
+            ...headers(),
+            'Content-Type': file.type || 'application/octet-stream',
+            'x-upsert': 'true',
+          },
+          body: file
+        });
+        if (!res.ok) {
+          const err = await res.text();
+          throw new Error(err);
+        }
+        success++;
+      } catch (e) {
+        showToast(`上传 ${file.name} 失败: ${e.message}`, 'error');
+      }
+    }
+    hideEl(uploadBar);
+    if (success > 0) {
+      showToast(`成功上传 ${success} 个文件`);
+      listFiles();
+    }
+  }
+
+  // ── Events ──
+  $('btnConnect').onclick = connect;
+  $('btnDisconnect').onclick = disconnect;
+  $('btnRefresh').onclick = () => listFiles();
+  $('btnUpload').onclick = () => fileInput.click();
+  fileInput.onchange = (e) => {
+    if (e.target.files.length) uploadFiles([...e.target.files]);
+    e.target.value = '';
+  };
+
+  // Enter key on login
+  inputUrl.onkeydown = inputKey.onkeydown = (e) => { if (e.key === 'Enter') connect(); };
+
+  // Drag and drop
+  fileArea.ondragover = (e) => { e.preventDefault(); fileArea.classList.add('drag-over'); };
+  fileArea.ondragleave = () => fileArea.classList.remove('drag-over');
+  fileArea.ondrop = (e) => {
+    e.preventDefault();
+    fileArea.classList.remove('drag-over');
+    if (e.dataTransfer.files.length) uploadFiles([...e.dataTransfer.files]);
+  };
+
+  initRuntimeConfig();
+})();
+</script>
+</body>
+</html>
