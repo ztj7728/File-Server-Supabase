@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>文件下载</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, "Noto Sans SC", sans-serif;
+    background: #0e0e10;
+    color: #e0e0e0;
+    min-height: 100vh;
+    padding: 2rem;
+  }
+
+  .container { max-width: 720px; margin: 0 auto; }
+
+  h1 {
+    font-size: 1.4rem;
+    font-weight: 600;
+    margin-bottom: 0.4rem;
+  }
+
+  .breadcrumb {
+    font-size: 0.85rem;
+    color: #888;
+    margin-bottom: 1.5rem;
+    word-break: break-all;
+  }
+  .breadcrumb span {
+    cursor: pointer;
+    color: #6ea8fe;
+  }
+  .breadcrumb span:hover { text-decoration: underline; }
+
+  .status {
+    text-align: center;
+    padding: 3rem 1rem;
+    color: #666;
+  }
+
+  .file-list { list-style: none; }
+
+  .file-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.7rem 0.9rem;
+    border-bottom: 1px solid #1e1e22;
+    cursor: pointer;
+    border-radius: 6px;
+    transition: background 0.15s;
+  }
+  .file-item:hover { background: #1a1a1e; }
+
+  .icon {
+    width: 20px;
+    text-align: center;
+    flex-shrink: 0;
+    font-size: 1rem;
+  }
+
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.95rem;
+  }
+
+  .meta {
+    font-size: 0.8rem;
+    color: #666;
+    flex-shrink: 0;
+  }
+
+  a { color: inherit; text-decoration: none; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h1>📁 文件下载</h1>
+  <div class="breadcrumb" id="breadcrumb"></div>
+  <div id="content"><div class="status">加载中…</div></div>
+</div>
+
+<script src="config.js"></script>
+<script>
+const BUCKET = window.__CONFIG__.bucketName;
+let currentPath = '';
+
+// ── Supabase Storage API（通过 Caddy 代理）──────────────
+
+async function listFiles(prefix) {
+  const res = await fetch(`/storage/v1/object/list/${BUCKET}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      prefix: prefix,
+      limit: 1000,
+      offset: 0,
+      sortBy: { column: 'name', order: 'asc' }
+    })
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+  return res.json();
+}
+
+function downloadUrl(filePath) {
+  return `/storage/v1/object/authenticated/${BUCKET}/${encodeURIComponent(filePath).replace(/%2F/g, '/')}`;
+}
+
+// ── 渲染 ────────────────────────────────────────────────
+
+function formatSize(bytes) {
+  if (!bytes || bytes === 0) return '';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let i = 0;
+  let size = bytes;
+  while (size >= 1024 && i < units.length - 1) { size /= 1024; i++; }
+  return size.toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+}
+
+function renderBreadcrumb(path) {
+  const bc = document.getElementById('breadcrumb');
+  const parts = path ? path.split('/').filter(Boolean) : [];
+  let html = `<span onclick="navigate('')">根目录</span>`;
+  let accumulated = '';
+  for (const part of parts) {
+    accumulated += part + '/';
+    const p = accumulated;
+    html += ` / <span onclick="navigate('${p}')">${part}</span>`;
+  }
+  bc.innerHTML = html;
+}
+
+async function navigate(path) {
+  currentPath = path;
+  renderBreadcrumb(path);
+  const content = document.getElementById('content');
+  content.innerHTML = '<div class="status">加载中…</div>';
+
+  try {
+    const items = await listFiles(path);
+
+    if (items.length === 0) {
+      content.innerHTML = '<div class="status">此目录为空</div>';
+      return;
+    }
+
+    // 分离文件夹和文件（Supabase 用 id: null 表示文件夹占位符）
+    const folders = [];
+    const files = [];
+
+    for (const item of items) {
+      if (item.id === null) {
+        // 这是一个文件夹
+        folders.push(item);
+      } else if (item.name === '.emptyFolderPlaceholder') {
+        // 跳过占位文件
+        continue;
+      } else {
+        files.push(item);
+      }
+    }
+
+    let html = '<ul class="file-list">';
+
+    for (const folder of folders) {
+      const folderPath = path + folder.name + '/';
+      html += `
+        <li class="file-item" onclick="navigate('${folderPath}')">
+          <span class="icon">📂</span>
+          <span class="name">${esc(folder.name)}</span>
+          <span class="meta">文件夹</span>
+        </li>`;
+    }
+
+    for (const file of files) {
+      const filePath = path + file.name;
+      const size = file.metadata?.size || 0;
+      html += `
+        <li class="file-item" onclick="download('${filePath}')">
+          <span class="icon">📄</span>
+          <span class="name">${esc(file.name)}</span>
+          <span class="meta">${formatSize(size)}</span>
+        </li>`;
+    }
+
+    html += '</ul>';
+    content.innerHTML = html;
+  } catch (err) {
+    content.innerHTML = `<div class="status">❌ 加载失败: ${esc(err.message)}</div>`;
+  }
+}
+
+function download(filePath) {
+  const a = document.createElement('a');
+  a.href = downloadUrl(filePath);
+  a.download = filePath.split('/').pop();
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function esc(str) {
+  const d = document.createElement('div');
+  d.textContent = str;
+  return d.innerHTML;
+}
+
+// ── 启动 ─────────────────────────────────────────────────
+navigate('');
+</script>
+</body>
+</html>

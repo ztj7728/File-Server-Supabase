@@ -1,0 +1,21 @@
+yourfileserverdomain.com {                                   # Your file server domain
+    root * /var/www/supabase-file-server
+    file_server
+
+    handle /storage/v1/* {
+        @no_cookie not header Cookie *dl_auth=yourKey*       # Replace yourKey with a random string for security; generate one with openssl rand -hex 16
+        respond @no_cookie 403
+        reverse_proxy yoursupabasedomain.com:8000 {          # Your Supabase server domain
+            transport http {                                 # Remove this line if your Supabase server uses HTTP
+				tls                                          # Remove this line if your Supabase server uses HTTP
+				tls_insecure_skip_verify                     # Remove this line if your Supabase server uses HTTP
+			}                                                # Remove this line if your Supabase server uses HTTP
+            header_up apikey       xxxx                      # Your Supabase anon key
+            header_up Authorization "Bearer xxxx"            # Your Supabase anon key
+            header_up Host         yoursupabasedomain.com:8000          # Your Supabase server domain
+        }
+    }
+
+    header / Set-Cookie "dl_auth=yourKey; Path=/; HttpOnly; SameSite=Strict; Max-Age=3600"                 # Replace yourKey with a random string for security; generate one with openssl rand -hex 16
+    header /index.html Set-Cookie "dl_auth=yourKey; Path=/; HttpOnly; SameSite=Strict; Max-Age=3600"       # Replace yourKey with a random string for security; generate one with openssl rand -hex 16
+}
